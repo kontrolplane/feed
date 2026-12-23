@@ -1,13 +1,14 @@
 # syntax=docker/dockerfile:1
 
 # ---- build ----------------------------------------------------------------
-# Pinned to the `go` directive in go.mod (1.26.0). The build stage is forced
+# Must be at least the `go` directive in go.mod (1.26.0); tracks the latest Go
+# minor (1.27) so the toolchain stays current. The build stage is forced
 # onto the *build* platform and cross-compiles via GOOS/GOARCH, so it never
 # needs QEMU. The runtime stage below deliberately contains no RUN step either,
 # which means a linux/arm64 image can be produced on an amd64 runner that has
 # buildx but no binfmt handlers registered (the release workflow only runs
 # setup-buildx-action).
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -23,7 +24,7 @@ ARG VERSION=dev
 # `undefined: templ.ResolveAttributeValue` across six files. Bump this in
 # lockstep with the github.com/a-h/templ require line in go.mod and with
 # TEMPL_VERSION in the Makefile.
-ARG TEMPL_VERSION=v0.3.1020
+ARG TEMPL_VERSION=v0.3.1118
 RUN go install github.com/a-h/templ/cmd/templ@${TEMPL_VERSION}
 
 WORKDIR /src
@@ -58,7 +59,7 @@ RUN mkdir -p /skel/data
 # HTTP request to /healthz, the binary has no -healthcheck flag, and a shell-less
 # base leaves no way to run one. busybox wget is already in this base, costs
 # ~3 MB over scratch, and keeps the healthcheck out of the application code.
-FROM alpine:3.21
+FROM alpine:3.25
 
 # Lifted from the build stage instead of `apk add ca-certificates` — identical
 # bundle, but no RUN (and therefore no emulation) in this stage.
