@@ -21,7 +21,7 @@ import (
 	"github.com/kontrolplane/feed/internal/httpx"
 	"github.com/kontrolplane/feed/internal/sanitize"
 	"github.com/kontrolplane/feed/internal/store"
-	"github.com/mmcdole/gofeed"
+	"github.com/mmcdole/gofeed/v2"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -201,11 +201,11 @@ func (f *Fetcher) fetchAll(ctx context.Context) {
 		return
 	}
 
-	parser := gofeed.NewParser()
-	// Belt and braces: this fetcher reads bodies itself (so the size cap
-	// actually applies) but gofeed would otherwise lazily construct a bare
-	// client with no timeout if any code path ever reached for one.
-	parser.Client = f.client
+	// gofeed v2 has no HTTP client of its own: this fetcher downloads every
+	// body itself (so the timeout and size cap apply) and only hands gofeed the
+	// bytes. The parser's document cap is kept in line with httpx.MaxBodyBytes
+	// so the two limits cannot disagree.
+	parser := gofeed.NewParser(gofeed.WithMaxDocumentSize(httpx.MaxBodyBytes))
 
 	var fetched, failed, saved int
 
@@ -267,11 +267,8 @@ func (f *Fetcher) refreshFeed(ctx context.Context, parser *gofeed.Parser, feed s
 
 	now := time.Now()
 	candidates := make([]store.Item, 0, len(parsed.Items))
-	for _, entry := range parsed.Items {
-		if entry == nil {
-			continue
-		}
-		candidates = append(candidates, buildItem(feed, entry, now))
+	for i := range parsed.Items {
+		candidates = append(candidates, buildItem(feed, &parsed.Items[i], now))
 	}
 
 	// The expensive article download happens only for entries we are actually
@@ -535,7 +532,7 @@ func (f *Fetcher) prune(ctx context.Context) {
 // already gave us - no network access, so it stays cheap enough to run for
 // every entry before the already-seen filter.
 func buildItem(feed store.Feed, entry *gofeed.Item, now time.Time) store.Item {
-	guid := entry.GUID
+	guid := entry.ID
 	if guid == "" {
 		guid = entry.Link
 	}
@@ -544,10 +541,10 @@ func buildItem(feed store.Feed, entry *gofeed.Item, now time.Time) store.Item {
 	}
 
 	date := now.Format("2006-01-02")
-	if entry.PublishedParsed != nil {
-		date = entry.PublishedParsed.Format("2006-01-02")
-	} else if entry.UpdatedParsed != nil {
-		date = entry.UpdatedParsed.Format("2006-01-02")
+	if !entry.Published.IsZero() {
+		date = entry.Published.Format("2006-01-02")
+	} else if !entry.Updated.IsZero() {
+		date = entry.Updated.Format("2006-01-02")
 	}
 
 	abstract := sanitize.Text(entry.Description)
@@ -587,21 +584,13 @@ func itemID(feedID, guid string) string {
 }
 
 func authorNames(entry *gofeed.Item) string {
-	if len(entry.Authors) > 0 {
-		names := make([]string, 0, len(entry.Authors))
-		for _, a := range entry.Authors {
-			if a != nil && a.Name != "" {
-				names = append(names, a.Name)
-			}
-		}
-		if len(names) > 0 {
-			return strings.Join(names, " · ")
+	names := make([]string, 0, len(entry.Authors))
+	for _, a := range entry.Authors {
+		if a.Name != "" {
+			names = append(names, a.Name)
 		}
 	}
-	if entry.Author != nil {
-		return entry.Author.Name
-	}
-	return ""
+	return strings.Join(names, " · ")
 }
 
 // readingMinutes estimates reading time from the article body, falling back to
@@ -620,7 +609,14 @@ func readingMinutes(body, abstract string) int {
 
 func guessTag(entry *gofeed.Item) string {
 	if len(entry.Categories) > 0 {
-		cat := strings.ToLower(strings.TrimSpace(entry.Categories[0]))
+		// Term is the RSS category text / Atom term; Atom categories that only
+		// carry a human-readable label fall back to it.
+		c := entry.Categories[0]
+		term := c.Term
+		if strings.TrimSpace(term) == "" {
+			term = c.Label
+		}
+		cat := strings.ToLower(strings.TrimSpace(term))
 		if cat != "" {
 			// A category like "Aktualitäten" is 13 runes but 15 bytes; the old
 			// cat[:20] byte slice could cut a rune in half and produce invalid

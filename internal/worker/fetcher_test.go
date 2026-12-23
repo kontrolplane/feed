@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kontrolplane/feed/internal/store"
-	"github.com/mmcdole/gofeed"
+	"github.com/mmcdole/gofeed/v2"
 )
 
 func TestParseRetention(t *testing.T) {
@@ -144,8 +144,8 @@ func TestBuildItemProducesValidUTF8(t *testing.T) {
 		Description: "<p>" + long + "</p>",
 		Content:     "<p>" + long + "</p>",
 		Link:        "https://example.com/a",
-		GUID:        "guid-1",
-		Categories:  []string{category},
+		ID:          "guid-1",
+		Categories:  []gofeed.Category{{Term: category}},
 	}
 	feed := store.Feed{ID: "feed-1", Folder: "news"}
 
@@ -184,7 +184,7 @@ func TestBuildItemSanitisesBodyAndAbstract(t *testing.T) {
 		Title:       "post",
 		Description: hostile,
 		Content:     hostile,
-		GUID:        "guid-1",
+		ID:          "guid-1",
 	}
 	item := buildItem(store.Feed{ID: "f"}, entry, time.Now())
 
@@ -217,17 +217,17 @@ func TestBuildItemDate(t *testing.T) {
 	}{
 		{
 			name:  "published wins",
-			entry: &gofeed.Item{GUID: "g", PublishedParsed: &published, UpdatedParsed: &updated},
+			entry: &gofeed.Item{ID: "g", Published: published, Updated: updated},
 			want:  "2024-03-04",
 		},
 		{
 			name:  "falls back to updated",
-			entry: &gofeed.Item{GUID: "g", UpdatedParsed: &updated},
+			entry: &gofeed.Item{ID: "g", Updated: updated},
 			want:  "2025-06-07",
 		},
 		{
 			name:  "falls back to now",
-			entry: &gofeed.Item{GUID: "g"},
+			entry: &gofeed.Item{ID: "g"},
 			want:  "2026-01-02",
 		},
 	}
@@ -245,7 +245,7 @@ func TestBuildItemGUIDFallback(t *testing.T) {
 	feed := store.Feed{ID: "f"}
 	now := time.Now()
 
-	byGUID := buildItem(feed, &gofeed.Item{GUID: "g", Link: "https://example.com/a", Title: "t"}, now)
+	byGUID := buildItem(feed, &gofeed.Item{ID: "g", Link: "https://example.com/a", Title: "t"}, now)
 	byLink := buildItem(feed, &gofeed.Item{Link: "https://example.com/a", Title: "t"}, now)
 	byTitle := buildItem(feed, &gofeed.Item{Title: "t"}, now)
 
@@ -267,26 +267,21 @@ func TestAuthorNames(t *testing.T) {
 		want  string
 	}{
 		{name: "none", entry: &gofeed.Item{}, want: ""},
-		{name: "single author field", entry: &gofeed.Item{Author: &gofeed.Person{Name: "Ada"}}, want: "Ada"},
+		{name: "single author", entry: &gofeed.Item{Authors: []gofeed.Person{{Name: "Ada"}}}, want: "Ada"},
 		{
-			name:  "authors list wins over author",
-			entry: &gofeed.Item{Author: &gofeed.Person{Name: "Ada"}, Authors: []*gofeed.Person{{Name: "Grace"}, {Name: "Alan"}}},
+			name:  "multiple authors are joined",
+			entry: &gofeed.Item{Authors: []gofeed.Person{{Name: "Grace"}, {Name: "Alan"}}},
 			want:  "Grace · Alan",
 		},
 		{
 			name:  "blank names are skipped",
-			entry: &gofeed.Item{Authors: []*gofeed.Person{{Name: ""}, {Name: "Alan"}}},
+			entry: &gofeed.Item{Authors: []gofeed.Person{{Name: ""}, {Name: "Alan"}}},
 			want:  "Alan",
 		},
 		{
-			name:  "all blank falls back to author",
-			entry: &gofeed.Item{Author: &gofeed.Person{Name: "Ada"}, Authors: []*gofeed.Person{{Name: ""}}},
-			want:  "Ada",
-		},
-		{
-			name:  "nil entries in the list are skipped",
-			entry: &gofeed.Item{Authors: []*gofeed.Person{nil, {Name: "Alan"}}},
-			want:  "Alan",
+			name:  "all blank yields nothing",
+			entry: &gofeed.Item{Authors: []gofeed.Person{{Name: ""}}},
+			want:  "",
 		},
 	}
 
@@ -337,8 +332,9 @@ func TestGuessTag(t *testing.T) {
 	}{
 		{name: "no category, short content", entry: &gofeed.Item{Content: "hi"}, want: "post"},
 		{name: "no category, long content", entry: &gofeed.Item{Content: strings.Repeat("x", 2001)}, want: "article"},
-		{name: "category is lowercased", entry: &gofeed.Item{Categories: []string{"Go"}}, want: "go"},
-		{name: "blank category falls through", entry: &gofeed.Item{Categories: []string{"  "}, Content: "hi"}, want: "post"},
+		{name: "category is lowercased", entry: &gofeed.Item{Categories: []gofeed.Category{{Term: "Go"}}}, want: "go"},
+		{name: "blank category falls through", entry: &gofeed.Item{Categories: []gofeed.Category{{Term: "  "}}, Content: "hi"}, want: "post"},
+		{name: "atom label used when term is blank", entry: &gofeed.Item{Categories: []gofeed.Category{{Label: "Rust"}}}, want: "rust"},
 	}
 
 	for _, tc := range tests {
@@ -353,7 +349,7 @@ func TestGuessTag(t *testing.T) {
 // A long multi-byte category must come back as valid UTF-8 - the old cat[:20]
 // sliced straight through a rune.
 func TestGuessTagTruncatesByRunes(t *testing.T) {
-	entry := &gofeed.Item{Categories: []string{strings.Repeat("é", 50)}}
+	entry := &gofeed.Item{Categories: []gofeed.Category{{Term: strings.Repeat("é", 50)}}}
 	got := guessTag(entry)
 	if !utf8.ValidString(got) {
 		t.Fatalf("tag is not valid UTF-8: %q", got)
@@ -367,7 +363,7 @@ func TestGuessTagTruncatesByRunes(t *testing.T) {
 // abstract length between 290 and 320 runes of multi-byte text must stay valid.
 func TestAbstractTruncationAcrossRuneBoundaries(t *testing.T) {
 	for n := 290; n <= 320; n++ {
-		entry := &gofeed.Item{GUID: "g", Description: strings.Repeat("é", n)}
+		entry := &gofeed.Item{ID: "g", Description: strings.Repeat("é", n)}
 		item := buildItem(store.Feed{ID: "f"}, entry, time.Now())
 		if !utf8.ValidString(item.Abstract) {
 			t.Fatalf("abstract for %d runes is not valid UTF-8: %q", n, item.Abstract)
