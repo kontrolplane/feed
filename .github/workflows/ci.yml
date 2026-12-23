@@ -23,7 +23,7 @@ concurrency:
 
 # NOTE ON SUPPLY CHAIN: every `uses:` below is a mutable major tag. Hardening
 # would pin each one to a full 40-character commit SHA
-# (`actions/checkout@<sha> # v4`) with dependabot keeping them current. Left as
+# (`actions/checkout@<sha> # v7`) with dependabot keeping them current. Left as
 # tags so this first CI diff stays reviewable — worth doing as a follow-up.
 
 env:
@@ -40,10 +40,10 @@ jobs:
 
     steps:
       - name: checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: set-up-go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           # Track go.mod rather than hardcoding a version here; there is
           # already enough version drift in this repo.
@@ -86,10 +86,10 @@ jobs:
 
     steps:
       - name: checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: set-up-go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
