@@ -137,7 +137,7 @@ See the full chart documentation at [`kontrolplane/helm-charts/feed`](https://gi
 
 ## prerequisites
 
-- go 1.25+ (the `go` directive in `go.mod` is the source of truth)
+- go 1.26+ (the `go` directive in `go.mod` is the source of truth)
 - [templ](https://templ.guide/) - install it with `make deps`, which pins the CLI to the `github.com/a-h/templ` version in `go.mod`. Do not use `@latest`: a CLI newer than the runtime library generates code that library cannot compile.
 
 ## development

@@ -7,7 +7,7 @@ CMD    := ./cmd/server
 # Finding 19: keep in lockstep with the github.com/a-h/templ require line in
 # go.mod and with TEMPL_VERSION in the Dockerfile. A CLI newer than the runtime
 # library emits code the library cannot compile.
-TEMPL_VERSION := v0.3.1020
+TEMPL_VERSION := v0.3.1118
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
